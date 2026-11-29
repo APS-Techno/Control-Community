@@ -366,8 +366,10 @@ FodyWeavers.xsd
 .superpowers/
 _OUT/
 
-# Claude Code nested worktrees (see memory: sibling junctions live beside them)
-.claude/worktrees/
+# Claude Code local settings and nested worktrees
+**/.claude/settings.local.json
+**/CLAUDE.local.md
+**/.claude/worktrees/
 
 # Runtime data and local license files
 Configs/*/Snapshots/

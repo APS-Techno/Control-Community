@@ -80,10 +80,10 @@ Control looks for plugin assemblies in `HW_LIB`, `GUI_LIB` and `Workers` next to
 
 Run each test project with `dotnet test <project>`; the projects are `*Tests.csproj` under `Control/Tests`, `Emulator/Tests`, `Icons/Tests`, `Mcp`, `RecipeModel/Tests`, `VacuumControls/Tests` and `Wire`. The scanner tests need PowerShell 7 (`pwsh`) and Pester 5: `Invoke-Pester tools/tests`.
 
-Two Emulator tests can hang. Run EmulatorTests with a hang timeout and this filter:
+Run EmulatorTests with a hang timeout:
 
 ```
-dotnet test Emulator/Tests/EmulatorTests/EmulatorTests.csproj --blame-hang-timeout 90s --filter "FullyQualifiedName!~Concurrent_SerialCommands_DuringTicks_NeverCorruptQueue&FullyQualifiedName!~TcpSerialFramingTests"
+dotnet test Emulator/Tests/EmulatorTests/EmulatorTests.csproj --blame-hang-timeout 90s
 ```
 
 ## Contributing

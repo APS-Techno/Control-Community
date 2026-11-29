@@ -25,22 +25,32 @@ public static partial class CapstoneScorers
     private const double MaxRelError = 0.03;
     private const double ReleaseMaxTorr = 1e-5;
 
-    private static readonly Dictionary<string, double> TorrPerUnit = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly Dictionary<string, double> TorrPerUnit = new(StringComparer.Ordinal)
     {
         [""] = 1.0,
+        ["t"] = 1.0,
         ["torr"] = 1.0,
         ["mt"] = 1e-3,
         ["mtorr"] = 1e-3,
         ["ut"] = 1e-6,
+        ["utorr"] = 1e-6,
+        ["\u00b5t"] = 1e-6,
+        ["\u00b5torr"] = 1e-6,
+        ["\u03bct"] = 1e-6,
+        ["\u03bctorr"] = 1e-6,
+        ["nt"] = 1e-9,
+        ["ntorr"] = 1e-9,
+        ["kt"] = 1e3,
+        ["ktorr"] = 1e3,
     };
 
     [GeneratedRegex(@"^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)")]
     private static partial Regex LeadingNumberRegex();
 
-    [GeneratedRegex(@"^([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*([a-zA-Z]*)$")]
+    [GeneratedRegex(@"^([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*([a-zA-Z\u00B5\u03BC\u039C]*)$")]
     private static partial Regex PressureRegex();
 
-    [GeneratedRegex(@"^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?\s*(?:mT|uT|mTorr|Torr)$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?\s*(?:(?:[mMuUnNkK]|\u00B5|\u03BC|\u039C)?(?:[tT]|[tT][oO][rR][rR]))$")]
     private static partial Regex PressureWithUnitRegex();
 
     [GeneratedRegex(@"(?:^|\s)#.*$")]
@@ -491,10 +501,10 @@ public static partial class CapstoneScorers
             : null;
     }
 
-    private static double? ParseTorr(string token)
+    public static double? ParseTorr(string token)
     {
         var m = PressureRegex().Match(token.Trim());
-        if (!m.Success || !TorrPerUnit.TryGetValue(m.Groups[2].Value, out double mult))
+        if (!m.Success || !TorrPerUnit.TryGetValue(m.Groups[2].Value.ToLowerInvariant(), out double mult))
             return null;
         return double.TryParse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out double v)
             ? v * mult

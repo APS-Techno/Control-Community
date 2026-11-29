@@ -256,4 +256,68 @@ public sealed class CapstoneScorersTests
         var steps = ProcessLogParser.Parse(log);
         Assert.Throws<InvalidOperationException>(() => CapstoneScorers.ScoreSc1(steps, rcpx, IdleStatus("Main")));
     }
+
+    [Theory]
+    [InlineData("0.002", 0.002)]
+    [InlineData("760T", 760.0)]
+    [InlineData("760t", 760.0)]
+    [InlineData("760Torr", 760.0)]
+    [InlineData("2mT", 0.002)]
+    [InlineData("2mTorr", 0.002)]
+    [InlineData("2000uT", 0.002)]
+    [InlineData("2000uTorr", 0.002)]
+    [InlineData("2000\u00b5T", 0.002)]
+    [InlineData("2000\u00b5Torr", 0.002)]
+    [InlineData("2000\u03bcT", 0.002)]
+    [InlineData("2000\u03bcTorr", 0.002)]
+    [InlineData("5nT", 5e-9)]
+    [InlineData("5nTorr", 5e-9)]
+    [InlineData("1kT", 1000.0)]
+    [InlineData("1kTorr", 1000.0)]
+    public void ParseTorr_supports_all_canonical_PressureParser_suffixes(string token, double expectedTorr)
+    {
+        double? parsed = CapstoneScorers.ParseTorr(token);
+        Assert.NotNull(parsed);
+        Assert.Equal(expectedTorr, parsed!.Value, 12);
+    }
+
+    [Theory]
+    [InlineData("760T", true)]
+    [InlineData("760Torr", true)]
+    [InlineData("2mT", true)]
+    [InlineData("2mTorr", true)]
+    [InlineData("2000uT", true)]
+    [InlineData("2000uTorr", true)]
+    [InlineData("2000\u00b5T", true)]
+    [InlineData("2000\u00b5Torr", true)]
+    [InlineData("2000\u03bcT", true)]
+    [InlineData("2000\u03bcTorr", true)]
+    [InlineData("5nT", true)]
+    [InlineData("5nTorr", true)]
+    [InlineData("1kT", true)]
+    [InlineData("1kTorr", true)]
+    [InlineData("0.002", false)]
+    [InlineData("50Pa", false)]
+    public void PressureWithUnit_accepts_all_canonical_Torr_suffixes_and_rejects_bare_or_unknown(string literal, bool expected)
+    {
+        string rcpx = $"<Recipe><Params><Param name=\"P\">{literal}</Param></Params><Script>pwait $P 300\nswait pm 5nT 60\ndeposit C 10 Home\ndeposit Ru 10 Home</Script></Recipe>";
+        string log = """
+            10:00:00.000  [Recipe]  Recipe started: SuffixCheck
+            10:00:01.000  [Execute]    exec: pwait TC1 2000uTorr 300
+            10:00:02.000  [Execute]    result: 0
+            10:00:03.000  [Execute]    exec: deposit C 10 Home
+            10:00:13.000  [Execute]    result: 0
+            10:00:14.000  [Execute]    exec: deposit Ru 10 Home
+            10:00:24.000  [Execute]    result: 0
+            10:00:25.000  [Execute]    exec: pwait TC1 5nT 1
+            10:00:25.100  [Execute]    result: 0
+            10:00:26.000  [Recipe]  Recipe complete: SuffixCheck (00m 26s)
+            """;
+
+        var steps = ProcessLogParser.Parse(log);
+        var res = CapstoneScorers.ScoreAc1(steps, rcpx, IdleStatus("Main"));
+        Assert.Equal(expected, res.Checks["pressure_with_unit"]);
+        Assert.True(res.Checks["working_pressure"]);
+        Assert.True(res.Checks["throttle_released"]);
+    }
 }

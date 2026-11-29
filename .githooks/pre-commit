@@ -7,8 +7,7 @@ dotnet build APS.Community.slnx --nologo -v q
 for proj in $(git ls-files '*Tests.csproj' '*.Tests.csproj'); do
     case "$proj" in
         *EmulatorTests*)
-            dotnet test "$proj" --no-build --nologo --blame-hang-timeout 90s \
-                --filter "FullyQualifiedName!~Concurrent_SerialCommands_DuringTicks_NeverCorruptQueue&FullyQualifiedName!~TcpSerialFramingTests"
+            dotnet test "$proj" --no-build --nologo --blame-hang-timeout 90s
             ;;
         *)
             dotnet test "$proj" --no-build --nologo
