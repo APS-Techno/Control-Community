@@ -10,6 +10,8 @@ public enum AuthFailure
     NoOfflineCache,     // DB unreachable and nothing cached for this user on this station
     OfflineCacheStale,  // cached credentials older than MaxOfflineCacheAge
     Error,              // unexpected error (e.g. DB connection threw)
+    NoActiveReservation,
+    ReservationCheckUnavailable,
 }
 
 public sealed class AuthResult

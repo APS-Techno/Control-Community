@@ -21,6 +21,7 @@ public sealed class SessionManager
     private readonly IQuotaService? _quota;
     private readonly long _maxMeterStepSeconds;
     private readonly ILoginSessionStore? _sessionStore;
+    private readonly IReservationGate? _reservationGate;
 
     private AuthenticatedPrincipal? _current;
     private DateTime _lastActivityUtc;
@@ -34,8 +35,15 @@ public sealed class SessionManager
     private bool _warnFired;
     private bool _exhaustFired;
 
+    private bool _reservationTracked;
+    private DateTime? _reservationEndUtc;
+    private int _reservationWarnMinutes;
+    private bool _reservationWarnFired;
+    private bool _reservationExhaustFired;
+
     public SessionManager(IClock clock, IAccountAuditSink? auditSink = null, TimeSpan? idleTimeout = null,
-        IQuotaService? quota = null, long maxMeterStepSeconds = 120, ILoginSessionStore? sessionStore = null)
+        IQuotaService? quota = null, long maxMeterStepSeconds = 120, ILoginSessionStore? sessionStore = null,
+        IReservationGate? reservationGate = null)
     {
         _clock = clock;
         _auditSink = auditSink ?? NullAccountAuditSink.Instance;
@@ -43,6 +51,7 @@ public sealed class SessionManager
         _quota = quota;
         _maxMeterStepSeconds = maxMeterStepSeconds;
         _sessionStore = sessionStore;
+        _reservationGate = reservationGate;
     }
 
     public AuthenticatedPrincipal? Current => _current;
@@ -51,19 +60,38 @@ public sealed class SessionManager
     public event EventHandler? IdleElapsed;
     public event EventHandler<QuotaEventArgs>? QuotaWarning;
     public event EventHandler<QuotaEventArgs>? QuotaExhausted;
+    public event EventHandler<QuotaEventArgs>? ReservationWarning;
+    public event EventHandler<QuotaEventArgs>? ReservationExhausted;
 
     /// <summary>Time remaining for the current user, or null if the session is unmetered
     /// (no quota service, no allowance, or a quota-exempt principal).</summary>
     public TimeSpan? QuotaRemaining =>
         _metered ? TimeSpan.FromSeconds(Math.Max(0, _remainingSeconds)) : null;
 
-    public bool CanStartRun() => !_metered || _remainingSeconds > 0;
+    public DateTime? ReservationEndUtc => _reservationTracked ? _reservationEndUtc : null;
+
+    public TimeSpan? ReservationRemaining =>
+        _reservationTracked && _reservationEndUtc is { } endUtc
+            ? TimeSpan.FromTicks(Math.Max(0, (endUtc - _clock.UtcNow).Ticks))
+            : null;
+
+    public string? CannotStartRunReason()
+    {
+        if (_reservationTracked && _reservationEndUtc is { } endUtc && _clock.UtcNow >= endUtc)
+            return "Your reservation has ended. A new run cannot be started.";
+        if (_metered && _remainingSeconds <= 0)
+            return "Your time quota is exhausted. A new run cannot be started.";
+        return null;
+    }
+
+    public bool CanStartRun() => CannotStartRunReason() is null;
 
     public void BeginSession(AuthenticatedPrincipal principal)
     {
         _current = principal;
         ResetIdle();
         InitQuota(principal);
+        InitReservation(principal);
         CurrentChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -76,6 +104,7 @@ public sealed class SessionManager
         _current = newPrincipal;
         ResetIdle();
         InitQuota(newPrincipal);
+        InitReservation(newPrincipal);
         if (previous is not null)
             _auditSink.SwitchedUser(previous, newPrincipal);
         CurrentChanged?.Invoke(this, EventArgs.Empty);
@@ -89,6 +118,8 @@ public sealed class SessionManager
         if (!ending.IsOffline) _sessionStore?.RecordEnd(ending.SessionId, _clock.UtcNow, reason);
         _current = null;
         _metered = false;
+        _reservationTracked = false;
+        _reservationEndUtc = null;
         _auditSink.LoggedOut(ending, reason);
         CurrentChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -119,6 +150,7 @@ public sealed class SessionManager
     {
         TickIdle();
         if (_metered && !_quotaPaused) MeterNow();
+        if (_reservationTracked) TickReservation();
     }
 
     private void TickIdle()
@@ -203,8 +235,94 @@ public sealed class SessionManager
     /// logout.</summary>
     public void ReconcilePending()
     {
-        if (!_metered || _current is null || _quota is null) return;
-        _quota.Reconcile(_current.UserId);
+        if (_current is null) return;
+        if (_metered && _quota is not null)
+            _quota.Reconcile(_current.UserId);
+        RefreshReservation();
+    }
+
+    private void InitReservation(AuthenticatedPrincipal principal)
+    {
+        _reservationTracked = false;
+        _reservationEndUtc = null;
+        _reservationWarnMinutes = 0;
+        _reservationWarnFired = false;
+        _reservationExhaustFired = false;
+
+        if (_reservationGate is null || principal.IsOffline) return;
+
+        ReservationCheckResult check;
+        try
+        {
+            check = _reservationGate.CheckAccess(
+                principal.UserId, principal.Roles, principal.Permissions, _clock.UtcNow);
+        }
+        catch
+        {
+            return;
+        }
+
+        if (check.IsExempt || check.IsUnavailable || !check.Allowed || check.SlotEndUtc is null)
+            return;
+
+        _reservationTracked = true;
+        _reservationEndUtc = check.SlotEndUtc.Value;
+        _reservationWarnMinutes = check.WarnBeforeEndMinutes;
+    }
+
+    private void TickReservation()
+    {
+        if (_reservationEndUtc is not { } endUtc) return;
+
+        var remaining = endUtc - _clock.UtcNow;
+        if (!_reservationWarnFired && _reservationWarnMinutes > 0 && remaining <= TimeSpan.FromMinutes(_reservationWarnMinutes))
+        {
+            _reservationWarnFired = true;
+            ReservationWarning?.Invoke(this, new QuotaEventArgs(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero));
+        }
+
+        if (!_reservationExhaustFired && remaining <= TimeSpan.Zero)
+        {
+            _reservationExhaustFired = true;
+            ReservationExhausted?.Invoke(this, new QuotaEventArgs(TimeSpan.Zero));
+        }
+    }
+
+    private void RefreshReservation()
+    {
+        if (!_reservationTracked || _reservationGate is null || _current is null || _current.IsOffline) return;
+
+        ReservationCheckResult check;
+        try
+        {
+            check = _reservationGate.CheckAccess(
+                _current.UserId, _current.Roles, _current.Permissions, _clock.UtcNow);
+        }
+        catch
+        {
+            return;
+        }
+
+        if (check.IsUnavailable) return;
+
+        if (check.IsExempt)
+        {
+            _reservationTracked = false;
+            _reservationEndUtc = null;
+            return;
+        }
+
+        if (!check.Allowed || check.SlotEndUtc is null)
+        {
+            _reservationEndUtc = _clock.UtcNow;
+            TickReservation();
+            return;
+        }
+
+        _reservationEndUtc = check.SlotEndUtc.Value;
+        _reservationWarnMinutes = check.WarnBeforeEndMinutes;
+        if (_reservationEndUtc.Value - _clock.UtcNow > TimeSpan.FromMinutes(_reservationWarnMinutes))
+            _reservationWarnFired = false;
     }
 
     private void ResetIdle()

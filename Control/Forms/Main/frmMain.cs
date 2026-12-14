@@ -1155,10 +1155,10 @@ public partial class FrmMain : Form
         // Time-quota gate: block a NEW run when the operator is out of time. An in-progress
         // run is never interrupted (metering is paused for its duration), so this only fires
         // before a run starts.
-        if (APS.SystemControl.Accounts.CurrentUser.Sessions?.CanStartRun() == false)
+        if (APS.SystemControl.Accounts.CurrentUser.Sessions?.CannotStartRunReason() is { } blockReason)
         {
-            ThemedMessageBox.Show(this, "Your time quota is exhausted. A new run cannot be started.",
-                "No time remaining", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            ThemedMessageBox.Show(this, blockReason,
+                "Cannot start run", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
 
