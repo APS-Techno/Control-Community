@@ -98,7 +98,7 @@ public class frmSources : Form
 
     // Flange -> (life consumed, warn fraction), filled by one DB query in RefreshLifeCache.
     // Keeps the per-keystroke view-model rebuild DB-free.
-    private readonly Dictionary<int, (double Life, double Warn, string? TargetSerial)> _lifeCache = new();
+    private readonly Dictionary<int, (double Life, double Warn)> _lifeCache = new();
 
     private readonly Label _lblTitle;
     private readonly TextBox _txtName;
@@ -111,6 +111,8 @@ public class frmSources : Form
     private readonly Label _lblDepTime;
     private DarkNumericUpDown _numZero = null!;
     private DarkNumericUpDown _numLift = null!;
+    private readonly TableLayoutPanel _cfg;
+    internal TableLayoutPanel ConfigGridForTest => _cfg;
     internal string DistanceLabelTextForTest => _lblDistance.Text;
 
     private Label _lblDistance = null!;
@@ -156,13 +158,13 @@ public class frmSources : Form
 
         APS.SystemControl.Core.UIScaling.ApplyToForm(this);
         Text = "Deposition Sources";
-        Size = new Size(DpiScale.Px(900), DpiScale.Px(700));
-        // The detail panel is 440 px wide in Networked mode (groove plot + schematic) and
-        // 360 px in Standalone (the two-column config grid needs the extra width). Heights
+        Size = new Size(DpiScale.Px(1140), DpiScale.Px(820));
+        // The detail panel is 460 px wide in Networked mode (groove plot + schematic) and
+        // 380 px in Standalone (the two-column config grid needs the extra width). Heights
         // are tall enough that the config grid never scrolls below the mounted-target panel.
         MinimumSize = _mountPanel != null
-            ? new Size(DpiScale.Px(860), DpiScale.Px(620))
-            : new Size(DpiScale.Px(700), DpiScale.Px(480));
+            ? new Size(DpiScale.Px(920), DpiScale.Px(640))
+            : new Size(DpiScale.Px(760), DpiScale.Px(500));
         StartPosition = FormStartPosition.CenterParent;
         MaximizeBox = false;
         MinimizeBox = false;
@@ -265,7 +267,7 @@ public class frmSources : Form
             foreach (var b in new[] { btnSave, btnEditModels, btnEditInstances, btnEditFmt, btnEditPS })
                 b.Enabled = false;
 
-        int detailWidth = _mountPanel != null ? DpiScale.Px(440) : DpiScale.Px(360);
+        int detailWidth = _mountPanel != null ? DpiScale.Px(460) : DpiScale.Px(380);
         var detailPanel = new Panel
         {
             Dock = DockStyle.Right, Width = detailWidth, BackColor = ColorBg,
@@ -295,11 +297,12 @@ public class frmSources : Form
         _numLift        = MakeNumeric();
         _lblDistance    = MakeLabel(""); _lblDistance.ForeColor = ColorDim;
 
-        var cfg = new TableLayoutPanel
+        _cfg = new TableLayoutPanel
         {
             Dock = DockStyle.Fill, BackColor = ColorBg, AutoScroll = true,
             ColumnCount = 2, RowCount = 6,
         };
+        var cfg = _cfg;
         cfg.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
         cfg.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
         cfg.RowStyles.Add(new RowStyle(SizeType.Absolute, DpiScale.Px(50)));
@@ -404,6 +407,16 @@ public class frmSources : Form
         _hints.Set(_numZero,        "Bare magnetron-face-to-substrate distance measured at install, lift at 0.");
         _hints.Set(_numLift,        "Lift gauge reading; lifting the magnetron raises the target away from the substrate, increasing the working distance.");
         _hints.Set(_schematic,      "Chamber schematic — click a flange to select it; the ring colour shows target erosion life. The PSU under the flange number turns amber when that PSU is also assigned to another flange.");
+    }
+
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        var wa = Screen.FromControl(this).WorkingArea;
+        int w = Math.Max(MinimumSize.Width, Math.Min(Width, wa.Width));
+        int h = Math.Max(MinimumSize.Height, Math.Min(Height, wa.Height));
+        if (w != Width || h != Height)
+            Size = new Size(w, h);
     }
 
     protected override void Dispose(bool disposing)
@@ -735,8 +748,7 @@ public class frmSources : Form
         SourceSchematicMapper.Build(
             _sourceManager.Sources,
             _sourceManager.MagnetronInstances,
-            flange => _lifeCache.TryGetValue(flange, out var lc) ? (lc.Life, lc.Warn) : ((double Life, double Warn)?)null,
-            flange => _lifeCache.TryGetValue(flange, out var lc) ? lc.TargetSerial : null);
+            flange => _lifeCache.TryGetValue(flange, out var lc) ? lc : ((double Life, double Warn)?)null);
 
     // One DB pass: for each flange with a mounted target, cache life % + warn fraction.
     private void RefreshLifeCache()
@@ -749,7 +761,7 @@ public class frmSources : Form
             if (string.IsNullOrEmpty(src.MagnetronInstanceId)
                 || !Guid.TryParse(src.MagnetronInstanceId, out var magGuid)) continue;
             if (status.TryGetValue(magGuid, out var s))
-                _lifeCache[flange] = (s.LifeFraction, s.WarnFraction, s.TargetSerial);
+                _lifeCache[flange] = (s.LifeFraction, s.WarnFraction);
         }
     }
 

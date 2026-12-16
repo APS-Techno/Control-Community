@@ -12,8 +12,7 @@ public static class SourceSchematicMapper
     public static IReadOnlyList<ChamberSourceSchematic.FlangeView> Build(
         IReadOnlyDictionary<int, Source> sources,
         IReadOnlyList<MagnetronInstance> instances,
-        Func<int, (double Life, double Warn)?> lifeLookup,
-        Func<int, string?>? targetSerialLookup = null)
+        Func<int, (double Life, double Warn)?> lifeLookup)
     {
         // A PSU on more than one flange can't be matched to a single magnetron (the main
         // scheme's glow map drops it), so the schematic flags it.
@@ -35,14 +34,11 @@ public static class SourceSchematicMapper
                 ? null
                 : instances.FirstOrDefault(m => m.Id == s.MagnetronInstanceId)?.Label;
 
-            string? serial = targetSerialLookup?.Invoke(flange);
-            if (string.IsNullOrWhiteSpace(serial)) serial = null;
-
             string label = SourceNames.Effective(s.Name, s.Material);
             list.Add(new ChamberSourceSchematic.FlangeView(
                 flange, s.Chamber, label, magLabel, occupied,
                 lk?.Life, lk?.Warn ?? 0.8, s.AngleDegrees,
-                psu, psu != null && sharedPsus.Contains(psu), serial));
+                psu, psu != null && sharedPsus.Contains(psu)));
         }
         return list;
     }

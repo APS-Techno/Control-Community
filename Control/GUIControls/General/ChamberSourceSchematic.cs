@@ -16,7 +16,7 @@ public class ChamberSourceSchematic : UserControl
     public sealed record FlangeView(
         int FlangeNumber, string? Chamber, string Material, string? MagnetronLabel,
         bool Occupied, double? LifeFraction, double WarnFraction, double? AngleDegrees,
-        string? PowerSupplyId = null, bool PowerSupplyShared = false, string? TargetSerial = null);
+        string? PowerSupplyId = null, bool PowerSupplyShared = false);
 
     private IReadOnlyList<FlangeView> _flanges = [];
     private int? _selectedFlange;
@@ -24,9 +24,9 @@ public class ChamberSourceSchematic : UserControl
     private DarkTabControl? _tabs;
     private readonly BufferedPanel _canvas;
 
-    private readonly Font _fMaterial = ScaledFont.Create(12f, FontStyle.Bold);
-    private readonly Font _fSmall    = ScaledFont.Create(8f);
-    private readonly Font _fChamber  = ScaledFont.Create(11f, FontStyle.Bold);
+    private readonly Font _fMaterial = ScaledFont.Create(14f, FontStyle.Bold);
+    private readonly Font _fSmall    = ScaledFont.Create(9f);
+    private readonly Font _fChamber  = ScaledFont.Create(13f, FontStyle.Bold);
 
     public event EventHandler<int>? FlangeClicked;
 
@@ -93,22 +93,35 @@ public class ChamberSourceSchematic : UserControl
         _canvas.SendToBack();   // Fill must yield edges to the Top-docked tab strip
     }
 
-    private float FlangeRadius => DpiScale.Px(46);
+    internal static float ComputeFlangeRadius(int flangeCount, float ringR, float minRadius, float maxRadius)
+    {
+        if (ringR <= 0) return minRadius;
+        float target = ringR * 0.28f;
+        if (flangeCount >= 2)
+        {
+            double sinHalf = Math.Sin(Math.PI / flangeCount);
+            float maxNonOverlap = (float)(ringR * sinHalf / (1.15 + sinHalf));
+            target = Math.Min(target, maxNonOverlap);
+        }
+        return Math.Clamp(target, minRadius, maxRadius);
+    }
+
+    private float FlangeRadius(IReadOnlyList<FlangeView> flanges, RectangleF bounds) =>
+        ComputeFlangeRadius(flanges.Count, Math.Min(bounds.Width, bounds.Height) / 2f, DpiScale.Px(20), DpiScale.Px(110));
 
     private RectangleF CanvasBounds()
     {
-        float pad = DpiScale.Px(60);
+        float pad = DpiScale.Px(24);
         return new RectangleF(pad, pad, _canvas.Width - 2 * pad, _canvas.Height - 2 * pad);
     }
 
-    private IReadOnlyDictionary<int, PointF> Positions(IReadOnlyList<FlangeView> flanges)
+    private IReadOnlyDictionary<int, PointF> Positions(IReadOnlyList<FlangeView> flanges, RectangleF bounds, float flangeRadius)
     {
-        var b = CanvasBounds();
-        float ringR = Math.Min(b.Width, b.Height) / 2f;
+        float ringR = Math.Min(bounds.Width, bounds.Height) / 2f;
         var (start, cw) = LayoutResolver?.Invoke(_activeChamber) ?? (0.0, true);
         return ChamberRingLayout.Compute(
             flanges.Select(f => (f.FlangeNumber, f.AngleDegrees)).ToList(),
-            start, cw, b, ringR - FlangeRadius);
+            start, cw, bounds, ringR - flangeRadius);
     }
 
     private void PaintCanvas(object? sender, PaintEventArgs e)
@@ -121,26 +134,28 @@ public class ChamberSourceSchematic : UserControl
         if (flanges.Count == 0 || _canvas.Width < 10 || _canvas.Height < 10) return;
 
         var b = CanvasBounds();
-        var center = new PointF(b.X + b.Width / 2f, b.Y + b.Height / 2f);
         float ringR = Math.Min(b.Width, b.Height) / 2f;
+        if (!(ringR > 1f)) return;
+        var center = new PointF(b.X + b.Width / 2f, b.Y + b.Height / 2f);
         // The chamber wall encloses the sources (they sit inside the chamber): flange
         // circles are centred on ringR - FlangeRadius, so their outer edge is ringR.
-        float chamberR = ringR + DpiScale.Px(8);
+        float chamberR = ringR + DpiScale.Px(10);
         using (var chPen = new Pen(VacuumTheme.PanelBorder, DpiScale.Px(2)))
             g.DrawEllipse(chPen, center.X - chamberR, center.Y - chamberR, 2 * chamberR, 2 * chamberR);
         if (_activeChamber != null)
             DrawCentered(g, _activeChamber, _fChamber, VacuumTheme.TextDim, center);
 
-        var positions = Positions(flanges);
+        float r = FlangeRadius(flanges, b);
+        var positions = Positions(flanges, b, r);
         foreach (var f in flanges)
             if (positions.TryGetValue(f.FlangeNumber, out var p))
-                DrawFlange(g, f, p, FlangeRadius);
+                DrawFlange(g, f, p, r);
     }
 
     private void DrawFlange(Graphics g, FlangeView f, PointF c, float r)
     {
         var ringRect = new RectangleF(c.X - r, c.Y - r, 2 * r, 2 * r);
-        float trackW = DpiScale.Px(6);
+        float trackW = DpiScale.Px(8);
 
         using (var track = new Pen(VacuumTheme.PanelBorder, trackW))
             g.DrawEllipse(track, ringRect);
@@ -153,10 +168,11 @@ public class ChamberSourceSchematic : UserControl
                 StartCap = LineCap.Round,
                 EndCap = LineCap.Round,
             };
-            if (sweep > 0) g.DrawArc(arc, ringRect, -90f, sweep);   // start at top, sweep clockwise
+            if (sweep > 0.01f) g.DrawArc(arc, ringRect, -90f, sweep);   // start at top, sweep clockwise
         }
 
         float bodyR = r - trackW;
+        if (!(bodyR > 1f)) return;
         var bodyRect = new RectangleF(c.X - bodyR, c.Y - bodyR, 2 * bodyR, 2 * bodyR);
         Color fill = !f.Occupied
             ? VacuumTheme.PanelField
@@ -179,23 +195,10 @@ public class ChamberSourceSchematic : UserControl
                 new PointF(c.X, c.Y - bodyR * 0.33f));
         DrawCentered(g, mat, _fMaterial,
             string.IsNullOrWhiteSpace(f.Material) ? VacuumTheme.TextDim : VacuumTheme.TextPrimary,
-            new PointF(c.X, c.Y + bodyR * 0.05f));
+            new PointF(c.X, c.Y + bodyR * 0.06f));
         if (!string.IsNullOrWhiteSpace(f.MagnetronLabel))
             DrawCentered(g, f.MagnetronLabel!, _fSmall, VacuumTheme.TextDim,
                 new PointF(c.X, c.Y + bodyR * 0.52f));
-        if (!string.IsNullOrWhiteSpace(f.TargetSerial))
-        {
-            string serial = f.TargetSerial!;
-            var pos = new PointF(c.X, c.Y + r + DpiScale.Px(9));
-            var sz = g.MeasureString(serial, _fSmall);
-            float padX = DpiScale.Px(3);
-            float padY = DpiScale.Px(1);
-            using (var bg = new SolidBrush(VacuumTheme.PanelBackground))
-                g.FillRectangle(bg, pos.X - sz.Width / 2f - padX, pos.Y - sz.Height / 2f - padY,
-                    sz.Width + 2 * padX, sz.Height + 2 * padY);
-            DrawCentered(g, serial, _fSmall,
-                _selectedFlange == f.FlangeNumber ? Color.Cyan : VacuumTheme.TextPrimary, pos);
-        }
     }
 
     private static void DrawCentered(Graphics g, string text, Font font, Color color, PointF center)
@@ -209,8 +212,9 @@ public class ChamberSourceSchematic : UserControl
     {
         var flanges = ActiveFlanges();
         if (flanges.Count == 0) return;
-        var positions = Positions(flanges);
-        float r = FlangeRadius;
+        var b = CanvasBounds();
+        float r = FlangeRadius(flanges, b);
+        var positions = Positions(flanges, b, r);
         foreach (var f in flanges)
         {
             if (!positions.TryGetValue(f.FlangeNumber, out var p)) continue;
