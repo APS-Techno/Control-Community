@@ -12,8 +12,9 @@ public class MFCControl : ThemedVacuumControl
     private const int DefaultWidth = 90;
     private const int DefaultHeight = 80;
 
-    private readonly FloatInputDialog _inputDialog;
     private readonly string _gas;
+    private float _currentFlow;
+    private float? _lastNonZeroSetpoint;
 
     private string _caption = string.Empty;
     private string _value = "0.00";
@@ -82,7 +83,6 @@ public class MFCControl : ThemedVacuumControl
         _gas = gas;
         ID = name;
         this.Name = GUIConst.ControlName(DeviceType.MFC, name);
-        _inputDialog = new FloatInputDialog($"Enter {gas} flow (sccm):");
 
         SetStyle(ControlStyles.Selectable, true);
         CalculateSize();
@@ -90,6 +90,8 @@ public class MFCControl : ThemedVacuumControl
 
     public void UpdateState(float floatValue)
     {
+        Connected = true;
+        _currentFlow = floatValue;
         Value = floatValue.ToString(Format);
         Refresh();
     }
@@ -245,16 +247,22 @@ public class MFCControl : ThemedVacuumControl
 
     protected override void OnDoubleClick(EventArgs e)
     {
-        base.OnDoubleClick(e);
-
-        if (_inputDialog.ShowDialog() == DialogResult.OK)
+        if (!Connected)
         {
-            float? enteredValue = _inputDialog.InputValue;
-            if (enteredValue.HasValue)
-            {
-                _sendHWMessage?.Invoke(ID!, enteredValue.Value);
-            }
+            ThemedMessageBox.Show(this, $"MFC {ID} is not connected!");
+            return;
         }
+
+        using var dlg = new MfcFlowDialog(ID ?? "", _gas, _currentFlow, _lastNonZeroSetpoint);
+        if (dlg.ShowDialog(FindForm()) == DialogResult.OK && dlg.Action != MfcFlowAction.Cancel && dlg.FlowSccm.HasValue)
+        {
+            float target = dlg.FlowSccm.Value;
+            if (target > 0f)
+                _lastNonZeroSetpoint = target;
+            _sendHWMessage?.Invoke(ID!, target);
+        }
+
+        base.OnDoubleClick(e);
     }
 
     protected override void OnResize(EventArgs e)

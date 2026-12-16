@@ -132,6 +132,11 @@ public partial class FrmMain
     {
         if (FindCachedControl(DeviceType.MFC, msg.Device) is MFCControl mfc)
         {
+            if (msg.Type == MsgType.Status)
+            {
+                bool connected = ((ValMsg<HWStatus>)msg).Value == HWStatus.Connected;
+                ExecuteOnUIThread(() => mfc.Connected = connected);
+            }
             if (msg.Type == MsgType.Value)
             {
                 float flow = ((ValMsg<float>)msg).Value;
