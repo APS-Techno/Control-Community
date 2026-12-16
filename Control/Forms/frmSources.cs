@@ -98,7 +98,7 @@ public class frmSources : Form
 
     // Flange -> (life consumed, warn fraction), filled by one DB query in RefreshLifeCache.
     // Keeps the per-keystroke view-model rebuild DB-free.
-    private readonly Dictionary<int, (double Life, double Warn)> _lifeCache = new();
+    private readonly Dictionary<int, (double Life, double Warn, string? TargetSerial)> _lifeCache = new();
 
     private readonly Label _lblTitle;
     private readonly TextBox _txtName;
@@ -735,7 +735,8 @@ public class frmSources : Form
         SourceSchematicMapper.Build(
             _sourceManager.Sources,
             _sourceManager.MagnetronInstances,
-            flange => _lifeCache.TryGetValue(flange, out var lc) ? lc : ((double Life, double Warn)?)null);
+            flange => _lifeCache.TryGetValue(flange, out var lc) ? (lc.Life, lc.Warn) : ((double Life, double Warn)?)null,
+            flange => _lifeCache.TryGetValue(flange, out var lc) ? lc.TargetSerial : null);
 
     // One DB pass: for each flange with a mounted target, cache life % + warn fraction.
     private void RefreshLifeCache()
@@ -748,7 +749,7 @@ public class frmSources : Form
             if (string.IsNullOrEmpty(src.MagnetronInstanceId)
                 || !Guid.TryParse(src.MagnetronInstanceId, out var magGuid)) continue;
             if (status.TryGetValue(magGuid, out var s))
-                _lifeCache[flange] = (s.LifeFraction, s.WarnFraction);
+                _lifeCache[flange] = (s.LifeFraction, s.WarnFraction, s.TargetSerial);
         }
     }
 

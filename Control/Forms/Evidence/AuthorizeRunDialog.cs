@@ -75,7 +75,7 @@ public sealed class AuthorizeRunDialog : Form
             {
                 var label = new Label
                 {
-                    Text = $"flange {s.Flange?.ToString() ?? "—"}: {s.Material}",
+                    Text = $"flange {s.Flange?.ToString() ?? "—"}: {FormatSourceLabel(s)}",
                     AutoSize = true,
                     Anchor = AnchorStyles.Left,
                     Margin = new Padding(DpiScale.Px(4), DpiScale.Px(8), DpiScale.Px(12), 0),
@@ -157,12 +157,15 @@ public sealed class AuthorizeRunDialog : Form
         base.Dispose(disposing);
     }
 
+    internal static string FormatSourceLabel(DepositionSource s) =>
+        string.IsNullOrWhiteSpace(s.TargetSerial) ? s.Material : $"{s.Material} / {s.TargetSerial}";
+
     /// <summary>
     /// Non-geometry lines only (recipe/operator/software/PLC + sources that have no
     /// computed zero distance). Sources with geometry are rendered in the editable grid
     /// instead, so they are intentionally omitted here to avoid showing them twice.
     /// </summary>
-    private static string BuildSummary(DepositionConditions c, bool hasGeometry)
+    internal static string BuildSummary(DepositionConditions c, bool hasGeometry)
     {
         var sb = new StringBuilder();
         sb.AppendLine($"Recipe:   {c.Recipe.Name} ({c.Recipe.Format})");
@@ -176,7 +179,7 @@ public sealed class AuthorizeRunDialog : Form
             sb.AppendLine();
             sb.AppendLine("Sources:");
             foreach (var s in plainSources)
-                sb.AppendLine($"  flange {s.Flange?.ToString() ?? "—"}: {s.Material} / {s.Format ?? "—"} / {s.MagnetronModel ?? "—"}"
+                sb.AppendLine($"  flange {s.Flange?.ToString() ?? "—"}: {FormatSourceLabel(s)} / {s.Format ?? "—"} / {s.MagnetronModel ?? "—"}"
                               + (s.ErosionDepthMm is { } e ? $"  (erosion {e.ToString("0.###", CultureInfo.InvariantCulture)} mm)" : ""));
         }
         return sb.ToString();

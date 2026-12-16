@@ -93,4 +93,32 @@ public class SourceSchematicMapperTests
         var views = SourceSchematicMapper.Build(sources, [], _ => null);
         Assert.Equal(new[] { 1, 2, 3 }, views.Select(v => v.FlangeNumber).ToArray());
     }
+
+    [Fact]
+    public void Target_serial_lookup_populates_and_normalizes_whitespace_to_null()
+    {
+        var sources = Sources(
+            new Source { FlangeNumber = 1, Material = "Si" },
+            new Source { FlangeNumber = 2, Material = "BN" },
+            new Source { FlangeNumber = 3, Material = "W" });
+
+        var views = SourceSchematicMapper.Build(sources, [], _ => null, f => f switch
+        {
+            1 => "INV-13",
+            2 => "   ",
+            _ => null,
+        });
+
+        Assert.Equal("INV-13", views.Single(v => v.FlangeNumber == 1).TargetSerial);
+        Assert.Null(views.Single(v => v.FlangeNumber == 2).TargetSerial);
+        Assert.Null(views.Single(v => v.FlangeNumber == 3).TargetSerial);
+    }
+
+    [Fact]
+    public void Omitting_target_serial_lookup_leaves_target_serial_null()
+    {
+        var sources = Sources(new Source { FlangeNumber = 1, Material = "Si" });
+        var f = SourceSchematicMapper.Build(sources, [], _ => null).Single();
+        Assert.Null(f.TargetSerial);
+    }
 }

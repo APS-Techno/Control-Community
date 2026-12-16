@@ -16,7 +16,7 @@ public class ChamberSourceSchematic : UserControl
     public sealed record FlangeView(
         int FlangeNumber, string? Chamber, string Material, string? MagnetronLabel,
         bool Occupied, double? LifeFraction, double WarnFraction, double? AngleDegrees,
-        string? PowerSupplyId = null, bool PowerSupplyShared = false);
+        string? PowerSupplyId = null, bool PowerSupplyShared = false, string? TargetSerial = null);
 
     private IReadOnlyList<FlangeView> _flanges = [];
     private int? _selectedFlange;
@@ -183,6 +183,19 @@ public class ChamberSourceSchematic : UserControl
         if (!string.IsNullOrWhiteSpace(f.MagnetronLabel))
             DrawCentered(g, f.MagnetronLabel!, _fSmall, VacuumTheme.TextDim,
                 new PointF(c.X, c.Y + bodyR * 0.52f));
+        if (!string.IsNullOrWhiteSpace(f.TargetSerial))
+        {
+            string serial = f.TargetSerial!;
+            var pos = new PointF(c.X, c.Y + r + DpiScale.Px(9));
+            var sz = g.MeasureString(serial, _fSmall);
+            float padX = DpiScale.Px(3);
+            float padY = DpiScale.Px(1);
+            using (var bg = new SolidBrush(VacuumTheme.PanelBackground))
+                g.FillRectangle(bg, pos.X - sz.Width / 2f - padX, pos.Y - sz.Height / 2f - padY,
+                    sz.Width + 2 * padX, sz.Height + 2 * padY);
+            DrawCentered(g, serial, _fSmall,
+                _selectedFlange == f.FlangeNumber ? Color.Cyan : VacuumTheme.TextPrimary, pos);
+        }
     }
 
     private static void DrawCentered(Graphics g, string text, Font font, Color color, PointF center)

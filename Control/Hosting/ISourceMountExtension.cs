@@ -29,4 +29,4 @@ internal sealed record SourceMountSelection(
 
 internal sealed record MountedTargetGeometry(double ThicknessMm, double BackingThicknessMm, double CurrentErosionDepthMm);
 
-internal sealed record MountedSourceStatus(string Material, double LifeFraction, double WarnFraction);
+internal sealed record MountedSourceStatus(string Material, double LifeFraction, double WarnFraction, string? TargetSerial = null);
