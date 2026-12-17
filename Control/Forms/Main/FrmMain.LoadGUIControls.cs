@@ -32,7 +32,9 @@ public partial class FrmMain
         }
 
         Assembly externalControlsLib = Assembly.LoadFrom(Path.Combine(config.GUIDllBasePath, xml_panel.Lib));
-        Type externalPanelType = externalControlsLib.GetType(xml_panel.Type);
+        Type? externalPanelType = ResolvePanelType(
+            externalControlsLib, xml_panel.ID, xml_panel.Type, xml_panel.Lib,
+            (src, msg) => PublishEvent(src, msg, APS.SystemControl.Core.Logging.LogEventLevel.Operator));
         if (externalPanelType != null)
         {
             object extrenalPanelInstance = Activator.CreateInstance(externalPanelType);
@@ -141,6 +143,17 @@ public partial class FrmMain
                 }
             }
         }
+    }
+
+    internal static Type? ResolvePanelType(
+        Assembly assembly, string? panelId, string? typeName, string? libName,
+        Action<string, string> logWarning)
+    {
+        if (!string.IsNullOrWhiteSpace(typeName) && assembly.GetType(typeName) is { } resolved)
+            return resolved;
+
+        logWarning("Panels", $"Panel '{panelId}' not loaded: type '{typeName}' not found in '{libName}'.");
+        return null;
     }
 
     /// <summary>
