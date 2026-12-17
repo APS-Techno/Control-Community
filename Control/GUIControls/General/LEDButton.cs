@@ -51,6 +51,8 @@ public class LedButton : Button
 
     public LedButton()
     {
+        UseVisualStyleBackColor = false;
+        FlatStyle = FlatStyle.Flat;
         this.ResizeRedraw = true;
     }
 

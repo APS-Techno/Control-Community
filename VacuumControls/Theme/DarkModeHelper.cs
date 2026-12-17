@@ -51,6 +51,11 @@ public static class DarkModeHelper
                 StyleDarkButton(btn);
                 break;
 
+            case Button sub when sub.FlatStyle != FlatStyle.Flat:
+                sub.UseVisualStyleBackColor = false;
+                sub.FlatStyle = FlatStyle.Flat;
+                break;
+
             case TabPage page:
                 page.UseVisualStyleBackColor = false;
                 page.BackColor = BgPanel;

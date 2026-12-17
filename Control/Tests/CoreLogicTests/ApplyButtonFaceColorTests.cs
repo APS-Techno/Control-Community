@@ -48,4 +48,41 @@ public sealed class ApplyButtonFaceColorTests
             VacuumTheme.ForceDark = prevForceDark;
         }
     }
+
+    [Fact]
+    public void LedButton_DefaultsToFlatStyleAndPaintsFaceAndLed()
+    {
+        bool? prevForceDark = VacuumTheme.ForceDark;
+        VacuumTheme.ForceDark = true;
+        try
+        {
+            var face = Color.FromArgb(255, 98, 60);
+            var led = new LedButton
+            {
+                Text = "Output",
+                Bounds = new Rectangle(10, 10, 100, 30),
+                FaceColor = face,
+                LedEnabled = true,
+            };
+
+            Assert.Equal(FlatStyle.Flat, led.FlatStyle);
+            Assert.False(led.UseVisualStyleBackColor);
+
+            using var form = new Form { Size = new Size(160, 80) };
+            form.Controls.Add(led);
+            DarkModeHelper.FixControls(form);
+            form.CreateControl();
+            led.CreateControl();
+
+            using var bmp = new Bitmap(led.Width, led.Height);
+            led.DrawToBitmap(bmp, new Rectangle(0, 0, led.Width, led.Height));
+
+            Assert.Equal(face.ToArgb(), bmp.GetPixel(30, 5).ToArgb());
+            Assert.NotEqual(face.ToArgb(), bmp.GetPixel(9, 15).ToArgb());
+        }
+        finally
+        {
+            VacuumTheme.ForceDark = prevForceDark;
+        }
+    }
 }

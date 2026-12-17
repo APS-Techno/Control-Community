@@ -165,6 +165,9 @@ public sealed class DarkModeButtonTests
             DarkModeHelper.FixControls(form);
             form.CreateControl();
 
+            Assert.Equal(FlatStyle.Flat, custom.FlatStyle);
+            Assert.False(custom.UseVisualStyleBackColor);
+
             using var bmp = Render(custom);
             Assert.Equal(Color.FromArgb(0, 180, 0).ToArgb(), bmp.GetPixel(4, 4).ToArgb());
         }
