@@ -22,28 +22,8 @@ public class OperationsPanel : ScalablePanel, IBaseCustomPanel
     public OperationsPanel()
     {
         InitializePanel();
-        if (IsDark) ApplyDarkButtons();
+        APS.Controls.Theme.DarkModeHelper.FixControls(this);
         ScaleControls();
-    }
-
-    private void ApplyDarkButtons()
-    {
-        var darkBg = Color.FromArgb(27, 40, 56);
-        var darkBorder = Color.FromArgb(34, 51, 68);
-        var lightText = Color.FromArgb(200, 214, 229);
-
-        foreach (var gb in new[] { gbSubstrate, gbSystem, gbLoadlock })
-        {
-            gb.ForeColor = lightText;
-            foreach (var btn in gb.Controls.OfType<Button>())
-            {
-                btn.FlatStyle = FlatStyle.Flat;
-                btn.BackColor = darkBg;
-                btn.ForeColor = lightText;
-                btn.FlatAppearance.BorderColor = darkBorder;
-                btn.FlatAppearance.BorderSize = 1;
-            }
-        }
     }
 
     public event EventHandler<CustomEventArgs>? ButtonClickEvent;

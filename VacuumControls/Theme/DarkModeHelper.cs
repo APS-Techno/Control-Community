@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace APS.Controls.Theme;
@@ -15,10 +16,21 @@ public static class DarkModeHelper
     private static readonly Color BgPanel = Color.FromArgb(13, 27, 42);
     private static readonly Color BgHover = Color.FromArgb(30, 44, 66);
     private static readonly Color BgInput = Color.FromArgb(18, 30, 48);
+    private static Color BgButton => VacuumTheme.PanelField;
+    private static readonly Color BgButtonHover = Color.FromArgb(38, 58, 82);
     private static readonly Color Border = Color.FromArgb(40, 60, 90);
     private static readonly Color TextPrimary = Color.FromArgb(200, 214, 229);
     private static readonly Color TextDim = Color.FromArgb(119, 136, 153);
     private static readonly Color Accent = Color.FromArgb(72, 169, 254);
+
+    private sealed class ButtonVisualState(bool usesDefaultFace)
+    {
+        public bool UsesDefaultFace { get; } = usesDefaultFace;
+        public bool Hovered;
+        public bool Pressed;
+    }
+
+    private static readonly ConditionalWeakTable<Button, ButtonVisualState> ButtonStates = new();
 
 #pragma warning disable WFO5001
     /// <summary>No-op when the app is not running in dark mode.</summary>
@@ -35,17 +47,8 @@ public static class DarkModeHelper
     {
         switch (control)
         {
-            case Button btn:
-                if (btn.FlatStyle != FlatStyle.Flat)
-                {
-                    btn.UseVisualStyleBackColor = false;
-                    btn.FlatStyle = FlatStyle.Flat;
-                    btn.BackColor = BgPanel;
-                    btn.ForeColor = TextPrimary;
-                    btn.FlatAppearance.BorderColor = Border;
-                    btn.FlatAppearance.MouseOverBackColor = BgHover;
-                    btn.FlatAppearance.BorderSize = 1;
-                }
+            case Button btn when btn.GetType() == typeof(Button):
+                StyleDarkButton(btn);
                 break;
 
             case TabPage page:
@@ -399,5 +402,188 @@ public static class DarkModeHelper
         public override Color OverflowButtonGradientBegin => BgPanel;
         public override Color OverflowButtonGradientMiddle => BgPanel;
         public override Color OverflowButtonGradientEnd => BgPanel;
+    }
+
+    public static bool TryApplyButtonFaceColor(Button btn, Color face)
+    {
+        if (btn.GetType() != typeof(Button)
+            || !ButtonStates.TryGetValue(btn, out var state)
+            || !state.UsesDefaultFace)
+            return false;
+
+        btn.BackColor = face;
+        btn.FlatAppearance.MouseOverBackColor = Color.Empty;
+        btn.FlatAppearance.MouseDownBackColor = Color.Empty;
+        btn.Invalidate();
+        return true;
+    }
+
+    private static void StyleDarkButton(Button btn)
+    {
+        if (ButtonStates.TryGetValue(btn, out _))
+            return;
+
+        bool isUnstyled = btn.FlatStyle != FlatStyle.Flat;
+        if (isUnstyled)
+        {
+            btn.UseVisualStyleBackColor = false;
+            btn.FlatStyle = FlatStyle.Flat;
+            btn.BackColor = BgButton;
+            btn.ForeColor = TextPrimary;
+            btn.FlatAppearance.BorderColor = Border;
+            btn.FlatAppearance.MouseOverBackColor = BgButtonHover;
+            btn.FlatAppearance.MouseDownBackColor = BgDark;
+            btn.FlatAppearance.BorderSize = 1;
+        }
+        else if (btn.FlatAppearance.BorderSize == 0
+                 || (string.IsNullOrEmpty(btn.Text) && btn.Image is null))
+        {
+            return;
+        }
+
+        var state = new ButtonVisualState(usesDefaultFace: isUnstyled);
+        ButtonStates.Add(btn, state);
+
+        btn.MouseEnter += (_, _) => { state.Hovered = true; btn.Invalidate(); };
+        btn.MouseLeave += (_, _) => { state.Hovered = false; state.Pressed = false; btn.Invalidate(); };
+        btn.MouseDown += (_, e) => { if (e.Button == MouseButtons.Left) { state.Pressed = true; btn.Invalidate(); } };
+        btn.MouseUp += (_, e) => { if (e.Button == MouseButtons.Left) { state.Pressed = false; btn.Invalidate(); } };
+        btn.Paint += DarkButton_Paint;
+    }
+
+    // .NET 10's FlatButtonDarkModeRenderer ignores BackColor when it matches the
+    // parent and always draws a rounded #9B9B9B outline, so we paint the full face.
+    private static void DarkButton_Paint(object? sender, PaintEventArgs e)
+    {
+        if (sender is not Button btn || !ButtonStates.TryGetValue(btn, out var state))
+            return;
+
+        var rect = btn.ClientRectangle;
+        if (rect.Width <= 0 || rect.Height <= 0)
+            return;
+
+        var baseFill = btn.BackColor == Color.Empty || btn.BackColor == Color.Transparent
+            ? (btn.Parent?.BackColor ?? BgDark)
+            : btn.BackColor;
+
+        Color fill;
+        if (!btn.Enabled)
+            fill = VacuumTheme.LerpColor(baseFill, BgDark, 0.5f);
+        else if (state.Pressed)
+            fill = btn.FlatAppearance.MouseDownBackColor != Color.Empty
+                ? btn.FlatAppearance.MouseDownBackColor
+                : VacuumTheme.LerpColor(baseFill, Color.Black, 0.25f);
+        else if (state.Hovered)
+            fill = btn.FlatAppearance.MouseOverBackColor != Color.Empty
+                ? btn.FlatAppearance.MouseOverBackColor
+                : VacuumTheme.LerpColor(baseFill, Color.White, 0.12f);
+        else
+            fill = baseFill;
+
+        using (var bgBrush = new SolidBrush(fill))
+            e.Graphics.FillRectangle(bgBrush, rect);
+
+        int borderSize = btn.FlatAppearance.BorderSize;
+        if (borderSize > 0)
+        {
+            var baseBorder = btn.FlatAppearance.BorderColor != Color.Empty
+                ? btn.FlatAppearance.BorderColor
+                : Border;
+            bool isHighlighted = btn.Focused || ReferenceEquals(btn.FindForm()?.AcceptButton, btn);
+
+            Color borderColor;
+            if (!btn.Enabled)
+                borderColor = VacuumTheme.LerpColor(baseBorder, BgDark, 0.5f);
+            else if (isHighlighted)
+                borderColor = baseBorder.ToArgb() == Border.ToArgb()
+                    ? Accent
+                    : VacuumTheme.LerpColor(baseBorder, Color.White, 0.25f);
+            else
+                borderColor = baseBorder;
+
+            using var borderPen = new Pen(borderColor, 1f);
+            for (int i = 0; i < borderSize; i++)
+            {
+                int w = rect.Width - 1 - 2 * i;
+                int h = rect.Height - 1 - 2 * i;
+                if (w > 0 && h > 0)
+                    e.Graphics.DrawRectangle(borderPen, i, i, w, h);
+            }
+        }
+
+        var contentRect = Rectangle.Inflate(rect, -borderSize, -borderSize);
+        contentRect = Rectangle.FromLTRB(
+            contentRect.Left + btn.Padding.Left,
+            contentRect.Top + btn.Padding.Top,
+            contentRect.Right - btn.Padding.Right,
+            contentRect.Bottom - btn.Padding.Bottom);
+
+        if (contentRect.Width <= 0 || contentRect.Height <= 0)
+            return;
+
+        Image? img = btn.Image;
+        if (img is null && btn.ImageList is { } list)
+        {
+            if (!string.IsNullOrEmpty(btn.ImageKey) && list.Images.ContainsKey(btn.ImageKey))
+                img = list.Images[btn.ImageKey];
+            else if (btn.ImageIndex >= 0 && btn.ImageIndex < list.Images.Count)
+                img = list.Images[btn.ImageIndex];
+        }
+
+        bool hasText = !string.IsNullOrEmpty(btn.Text);
+        if (img is not null)
+        {
+            if (!hasText)
+            {
+                int ix = contentRect.Left + (contentRect.Width - img.Width) / 2;
+                int iy = contentRect.Top + (contentRect.Height - img.Height) / 2;
+                e.Graphics.DrawImage(img, ix, iy, img.Width, img.Height);
+                return;
+            }
+
+            int gap = 4;
+            int ix2 = contentRect.Left + 4;
+            int iy2 = contentRect.Top + (contentRect.Height - img.Height) / 2;
+            e.Graphics.DrawImage(img, ix2, iy2, img.Width, img.Height);
+            int shift = 4 + img.Width + gap;
+            contentRect = new Rectangle(
+                contentRect.Left + shift,
+                contentRect.Top,
+                Math.Max(0, contentRect.Width - shift),
+                contentRect.Height);
+        }
+
+        if (!hasText || contentRect.Width <= 0)
+            return;
+
+        var flags = MapTextAlignment(btn.TextAlign);
+        flags |= btn.UseMnemonic ? TextFormatFlags.HidePrefix : TextFormatFlags.NoPrefix;
+        flags |= btn.Text.Contains('\n')
+            ? TextFormatFlags.WordBreak
+            : TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis;
+
+        var textColor = btn.Enabled ? btn.ForeColor : TextDim;
+        TextRenderer.DrawText(e.Graphics, btn.Text, btn.Font, contentRect, textColor, flags);
+    }
+
+    private static TextFormatFlags MapTextAlignment(ContentAlignment align)
+    {
+        var flags = align switch
+        {
+            ContentAlignment.TopLeft or ContentAlignment.MiddleLeft or ContentAlignment.BottomLeft
+                => TextFormatFlags.Left,
+            ContentAlignment.TopRight or ContentAlignment.MiddleRight or ContentAlignment.BottomRight
+                => TextFormatFlags.Right,
+            _ => TextFormatFlags.HorizontalCenter,
+        };
+        flags |= align switch
+        {
+            ContentAlignment.TopLeft or ContentAlignment.TopCenter or ContentAlignment.TopRight
+                => TextFormatFlags.Top,
+            ContentAlignment.BottomLeft or ContentAlignment.BottomCenter or ContentAlignment.BottomRight
+                => TextFormatFlags.Bottom,
+            _ => TextFormatFlags.VerticalCenter,
+        };
+        return flags;
     }
 }

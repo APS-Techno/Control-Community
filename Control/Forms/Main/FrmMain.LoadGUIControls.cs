@@ -194,12 +194,12 @@ public partial class FrmMain
     }
 
     /// <summary>
-    /// Applies a per-panel button-face color to every <see cref="LedButton"/> in
-    /// the panel's control tree. Set from the panel's <c>&lt;buttonColor&gt;</c>
-    /// config so only this panel's buttons change; other panels keep the global
-    /// theme face color.
+    /// Applies a per-panel button-face color to every <see cref="LedButton"/> and
+    /// theme-default <see cref="Button"/> in the panel's control tree. Set from the
+    /// panel's <c>&lt;buttonColor&gt;</c> config so only this panel's buttons change;
+    /// buttons with hardcoded faces keep their own colors.
     /// </summary>
-    private static void ApplyButtonFaceColor(Control parent, Color face)
+    internal static void ApplyButtonFaceColor(Control parent, Color face)
     {
         foreach (Control c in parent.Controls)
         {
@@ -209,6 +209,10 @@ public partial class FrmMain
             {
                 lb.FaceColor = face;
                 lb.Invalidate();
+            }
+            else if (c is Button btn)
+            {
+                DarkModeHelper.TryApplyButtonFaceColor(btn, face);
             }
             ApplyButtonFaceColor(c, face);
         }
